@@ -1,0 +1,1538 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Hikaflow — Know Your Blast Radius Before You Commit</title>
+    <meta name="description" content="AI-powered code analysis for VS Code. See blast radius, predict regressions, and ship safer code — all inside your editor.">
+    <link rel="icon" type="image/png" href="assets/hikaflow-icon.png">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --bg-primary: #080808;
+            --bg-secondary: #0c0c0c;
+            --bg-card: #111111;
+            --bg-card-hover: #161616;
+            --bg-glass: rgba(11, 11, 11, 0.8);
+            --border-subtle: rgba(255, 255, 255, 0.06);
+            --border-green: rgba(62, 207, 142, 0.25);
+            --text-primary: #f5f5f5;
+            --text-secondary: #a0a0a0;
+            --text-muted: #666666;
+            --green: #3ECF8E;
+            --green-light: #5DDBA3;
+            --green-dark: #2BA872;
+            --green-glow: rgba(62, 207, 142, 0.15);
+            --green-glow-strong: rgba(62, 207, 142, 0.25);
+            --amber: #F5A623;
+            --rose: #EF4444;
+            --gradient-green: linear-gradient(135deg, #3ECF8E, #2BA872);
+            --gradient-green-light: linear-gradient(135deg, #3ECF8E, #5DDBA3);
+            --gradient-bg: radial-gradient(ellipse at bottom, rgba(62, 207, 142, 0.06), transparent 70%);
+            --shadow-card: 0 4px 24px rgba(0, 0, 0, 0.4);
+            --shadow-green: 0 0 60px rgba(62, 207, 142, 0.08);
+            --radius-sm: 8px;
+            --radius-md: 12px;
+            --radius-lg: 16px;
+            --radius-xl: 24px;
+            --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+            --font-mono: 'JetBrains Mono', 'Fira Code', monospace;
+        }
+
+        *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+        html {
+            scroll-behavior: smooth;
+            -webkit-font-smoothing: antialiased;
+            -moz-osx-font-smoothing: grayscale;
+        }
+
+        body {
+            font-family: var(--font-sans);
+            background: var(--bg-primary);
+            color: var(--text-primary);
+            line-height: 1.6;
+            overflow-x: hidden;
+        }
+
+        .container { max-width: 1200px; margin: 0 auto; padding: 0 24px; }
+        .section { padding: 120px 0; position: relative; }
+
+        .section-label {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            font-size: 13px;
+            font-weight: 600;
+            letter-spacing: 0.08em;
+            text-transform: uppercase;
+            color: var(--green);
+            margin-bottom: 16px;
+        }
+
+        .section-label::before {
+            content: '';
+            width: 24px;
+            height: 2px;
+            background: var(--green);
+            border-radius: 1px;
+        }
+
+        .section-title {
+            font-size: clamp(32px, 5vw, 48px);
+            font-weight: 800;
+            line-height: 1.15;
+            letter-spacing: -0.03em;
+            margin-bottom: 20px;
+            color: var(--text-primary);
+        }
+
+        .section-subtitle {
+            font-size: 18px;
+            color: var(--text-secondary);
+            line-height: 1.7;
+            max-width: 600px;
+        }
+
+        .green-text { color: var(--green); }
+
+        /* ---- Background Effects ---- */
+        .bg-grid {
+            position: fixed; top: 0; left: 0;
+            width: 100%; height: 100%;
+            background-image:
+                linear-gradient(rgba(255, 255, 255, 0.015) 1px, transparent 1px),
+                linear-gradient(90deg, rgba(255, 255, 255, 0.015) 1px, transparent 1px);
+            background-size: 64px 64px;
+            pointer-events: none; z-index: 0;
+        }
+
+        .bg-glow-bottom {
+            position: fixed; bottom: -200px; left: 50%;
+            transform: translateX(-50%);
+            width: 1200px; height: 600px;
+            background: radial-gradient(ellipse, rgba(62, 207, 142, 0.07), transparent 70%);
+            pointer-events: none; z-index: 0;
+        }
+
+        /* ---- Navigation ---- */
+        .nav {
+            position: fixed; top: 0; left: 0; right: 0;
+            z-index: 1000; padding: 16px 0;
+            transition: all 0.3s ease;
+        }
+
+        .nav.scrolled {
+            background: rgba(8, 8, 8, 0.9);
+            backdrop-filter: blur(20px);
+            -webkit-backdrop-filter: blur(20px);
+            border-bottom: 1px solid var(--border-subtle);
+            padding: 10px 0;
+        }
+
+        .nav-inner { display: flex; align-items: center; justify-content: space-between; }
+
+        .nav-logo {
+            display: flex; align-items: center; gap: 10px;
+            text-decoration: none; color: var(--text-primary);
+        }
+
+        .nav-logo-icon {
+            height: 32px;
+            display: flex;
+            align-items: center;
+        }
+
+        .nav-logo-icon img {
+            height: 28px;
+            width: 28px;
+            object-fit: contain;
+        }
+
+        .nav-logo-text {
+            font-size: 22px;
+            font-weight: 800;
+            letter-spacing: -0.02em;
+            color: var(--green);
+        }
+
+        .nav-links {
+            display: flex; align-items: center; gap: 32px; list-style: none;
+        }
+
+        .nav-links a {
+            color: var(--text-secondary); text-decoration: none;
+            font-size: 14px; font-weight: 500; transition: color 0.2s;
+        }
+
+        .nav-links a:hover { color: var(--text-primary); }
+
+        .nav-cta {
+            background: var(--green) !important;
+            color: #000 !important;
+            padding: 10px 24px;
+            border-radius: 10px;
+            font-weight: 700 !important;
+            transition: transform 0.2s, box-shadow 0.2s !important;
+        }
+
+        .nav-cta:hover {
+            transform: translateY(-1px);
+            box-shadow: 0 4px 20px rgba(62, 207, 142, 0.3);
+        }
+
+        .nav-mobile-toggle {
+            display: none; background: none; border: none;
+            color: var(--text-primary); cursor: pointer; padding: 8px;
+        }
+
+        /* ---- Hero ---- */
+        .hero {
+            padding: 180px 0 120px;
+            text-align: center;
+            position: relative;
+        }
+
+        .hero::before {
+            content: '';
+            position: absolute; top: 40%; left: 50%;
+            transform: translate(-50%, -50%);
+            width: 900px; height: 900px;
+            background: radial-gradient(circle, rgba(62, 207, 142, 0.06) 0%, transparent 60%);
+            pointer-events: none;
+        }
+
+        .hero-logo {
+            width: 80px;
+            height: 80px;
+            margin: 0 auto 32px;
+            animation: fadeInUp 0.5s ease;
+        }
+
+        .hero-logo img {
+            width: 100%;
+            height: 100%;
+            object-fit: contain;
+        }
+
+        .hero-badge {
+            display: inline-flex; align-items: center; gap: 8px;
+            padding: 6px 16px 6px 8px;
+            border-radius: 100px;
+            background: rgba(62, 207, 142, 0.08);
+            border: 1px solid rgba(62, 207, 142, 0.2);
+            font-size: 13px; font-weight: 500;
+            color: var(--green);
+            margin-bottom: 32px;
+            animation: fadeInUp 0.6s ease;
+        }
+
+        .hero-badge-dot {
+            width: 8px; height: 8px; border-radius: 50%;
+            background: var(--green);
+            animation: pulse 2s infinite;
+        }
+
+        .hero h1 {
+            font-size: clamp(40px, 7vw, 76px);
+            font-weight: 900;
+            line-height: 1.05;
+            letter-spacing: -0.04em;
+            margin-bottom: 24px;
+            animation: fadeInUp 0.6s ease 0.1s both;
+            color: #ffffff;
+        }
+
+        .hero-subtitle {
+            font-size: clamp(17px, 2.5vw, 20px);
+            color: var(--text-secondary);
+            line-height: 1.7;
+            max-width: 640px;
+            margin: 0 auto 48px;
+            animation: fadeInUp 0.6s ease 0.2s both;
+        }
+
+        .hero-actions {
+            display: flex; align-items: center; justify-content: center;
+            gap: 16px; margin-bottom: 64px;
+            animation: fadeInUp 0.6s ease 0.3s both;
+        }
+
+        .btn-primary {
+            display: inline-flex; align-items: center; gap: 10px;
+            padding: 16px 36px;
+            background: var(--green);
+            color: #000;
+            border: none; border-radius: 14px;
+            font-size: 16px; font-weight: 700;
+            font-family: var(--font-sans);
+            cursor: pointer; transition: all 0.3s ease; text-decoration: none;
+        }
+
+        .btn-primary:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 8px 30px rgba(62, 207, 142, 0.35);
+            background: var(--green-light);
+        }
+
+        .btn-secondary {
+            display: inline-flex; align-items: center; gap: 10px;
+            padding: 16px 36px;
+            background: transparent;
+            color: var(--text-primary);
+            border: 1px solid rgba(255, 255, 255, 0.12);
+            border-radius: 14px;
+            font-size: 16px; font-weight: 600;
+            font-family: var(--font-sans);
+            cursor: pointer; transition: all 0.3s ease; text-decoration: none;
+        }
+
+        .btn-secondary:hover {
+            background: rgba(255, 255, 255, 0.04);
+            border-color: rgba(255, 255, 255, 0.2);
+            transform: translateY(-2px);
+        }
+
+        /* ---- Editor Mockup ---- */
+        .editor-container {
+            max-width: 920px;
+            margin: 0 auto;
+            animation: fadeInUp 0.8s ease 0.4s both;
+            position: relative;
+        }
+
+        .editor-container::before {
+            content: '';
+            position: absolute; inset: -2px;
+            background: linear-gradient(135deg, rgba(62, 207, 142, 0.3), rgba(62, 207, 142, 0.05), rgba(62, 207, 142, 0.2));
+            border-radius: 18px; z-index: -1; filter: blur(1px);
+        }
+
+        .editor {
+            background: #0d0d0d;
+            border-radius: 16px;
+            overflow: hidden;
+            box-shadow: 0 24px 80px rgba(0, 0, 0, 0.6);
+        }
+
+        .editor-titlebar {
+            display: flex; align-items: center; justify-content: space-between;
+            padding: 12px 16px;
+            background: #0a0a0a;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+        }
+
+        .editor-dots { display: flex; gap: 8px; }
+        .editor-dot { width: 12px; height: 12px; border-radius: 50%; }
+        .editor-dot.red { background: #ff5f56; }
+        .editor-dot.yellow { background: #ffbd2e; }
+        .editor-dot.green { background: #27c93f; }
+
+        .editor-title {
+            font-size: 12px; color: var(--text-muted);
+            font-family: var(--font-mono);
+        }
+
+        .editor-tab-bar {
+            display: flex;
+            background: #070707;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+        }
+
+        .editor-tab {
+            padding: 8px 16px; font-size: 12px;
+            font-family: var(--font-mono); color: var(--text-muted);
+            border-right: 1px solid rgba(255, 255, 255, 0.04);
+        }
+
+        .editor-tab.active {
+            background: #0d0d0d;
+            color: var(--text-secondary);
+            border-bottom: 2px solid var(--green);
+        }
+
+        .editor-body { display: flex; min-height: 320px; }
+
+        .editor-gutter {
+            padding: 16px 0;
+            background: rgba(0, 0, 0, 0.2);
+            min-width: 60px; text-align: right;
+        }
+
+        .gutter-line {
+            display: flex; align-items: center; justify-content: flex-end;
+            gap: 8px; padding: 0 12px 0 8px; height: 24px;
+            font-size: 12px; font-family: var(--font-mono); color: var(--text-muted);
+        }
+
+        .gutter-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+        .gutter-dot.green { background: var(--green); box-shadow: 0 0 6px rgba(62, 207, 142, 0.5); }
+        .gutter-dot.yellow { background: var(--amber); box-shadow: 0 0 6px rgba(245, 166, 35, 0.4); }
+        .gutter-dot.red { background: var(--rose); box-shadow: 0 0 6px rgba(239, 68, 68, 0.4); }
+
+        .editor-code { padding: 16px 20px; flex: 1; overflow-x: auto; }
+
+        .code-line {
+            height: 24px; display: flex; align-items: center;
+            font-size: 13px; font-family: var(--font-mono); white-space: pre;
+        }
+
+        .code-keyword { color: #c792ea; }
+        .code-function { color: #82aaff; }
+        .code-string { color: #3ECF8E; }
+        .code-type { color: #ffcb6b; }
+        .code-comment { color: #444; font-style: italic; }
+        .code-variable { color: #f07178; }
+        .code-operator { color: #89ddff; }
+        .code-plain { color: #bfc7d5; }
+
+        .editor-sidebar {
+            width: 280px;
+            background: #0a0a0a;
+            border-left: 1px solid rgba(255, 255, 255, 0.06);
+            padding: 16px;
+        }
+
+        .sidebar-title {
+            font-size: 11px; font-weight: 600; text-transform: uppercase;
+            letter-spacing: 0.08em; color: var(--text-muted); margin-bottom: 12px;
+        }
+
+        .sidebar-item {
+            display: flex; align-items: flex-start; gap: 10px;
+            padding: 10px 12px; border-radius: 8px; margin-bottom: 6px;
+            background: rgba(255, 255, 255, 0.02);
+            border: 1px solid rgba(255, 255, 255, 0.04);
+        }
+
+        .sidebar-icon {
+            width: 20px; height: 20px; border-radius: 5px;
+            display: flex; align-items: center; justify-content: center;
+            font-size: 11px; flex-shrink: 0; margin-top: 1px;
+        }
+
+        .sidebar-icon.warning { background: rgba(245, 166, 35, 0.15); color: var(--amber); }
+        .sidebar-icon.error { background: rgba(239, 68, 68, 0.15); color: var(--rose); }
+        .sidebar-icon.success { background: rgba(62, 207, 142, 0.15); color: var(--green); }
+        .sidebar-icon.info { background: rgba(62, 207, 142, 0.1); color: var(--green-light); }
+
+        .sidebar-item-text { font-size: 12px; line-height: 1.5; color: var(--text-secondary); }
+        .sidebar-item-label { font-weight: 600; color: var(--text-primary); font-size: 12px; }
+
+        /* ---- Social Proof ---- */
+        .social-proof {
+            text-align: center; padding: 60px 0 0;
+            animation: fadeInUp 0.6s ease 0.5s both;
+        }
+
+        .social-proof-stats { display: flex; justify-content: center; gap: 64px; flex-wrap: wrap; }
+
+        .stat { text-align: center; }
+
+        .stat-value {
+            font-size: 36px; font-weight: 800; letter-spacing: -0.02em;
+            color: var(--green);
+        }
+
+        .stat-label { font-size: 14px; color: var(--text-muted); margin-top: 4px; }
+
+        /* ---- Problem Section ---- */
+        .problem-section {
+            background: var(--bg-secondary);
+            border-top: 1px solid var(--border-subtle);
+            border-bottom: 1px solid var(--border-subtle);
+        }
+
+        .problem-grid {
+            display: grid; grid-template-columns: 1fr 1fr;
+            gap: 48px; align-items: center;
+        }
+
+        .problem-list { list-style: none; display: flex; flex-direction: column; gap: 20px; }
+
+        .problem-item { display: flex; gap: 16px; align-items: flex-start; }
+
+        .problem-icon {
+            width: 40px; height: 40px; border-radius: 10px;
+            display: flex; align-items: center; justify-content: center;
+            font-size: 18px; flex-shrink: 0;
+            background: rgba(239, 68, 68, 0.08);
+            border: 1px solid rgba(239, 68, 68, 0.12);
+        }
+
+        .problem-text h4 { font-size: 16px; font-weight: 600; margin-bottom: 4px; }
+        .problem-text p { font-size: 14px; color: var(--text-secondary); line-height: 1.6; }
+
+        .solution-visual {
+            background: var(--bg-card);
+            border-radius: var(--radius-lg);
+            padding: 32px;
+            border: 1px solid var(--border-subtle);
+        }
+
+        .solution-terminal { font-family: var(--font-mono); font-size: 13px; }
+        .terminal-line { display: flex; align-items: center; gap: 12px; padding: 6px 0; }
+        .terminal-prompt { color: var(--green); }
+        .terminal-text { color: var(--text-secondary); }
+        .terminal-highlight { color: var(--green); }
+        .terminal-warning { color: var(--amber); }
+        .terminal-danger { color: var(--rose); }
+
+        /* ---- Feature Cards ---- */
+        .features-header { text-align: center; margin-bottom: 64px; }
+        .features-header .section-subtitle { margin: 0 auto; }
+
+        .feature-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; }
+
+        .feature-card {
+            background: var(--bg-card);
+            border: 1px solid var(--border-subtle);
+            border-radius: var(--radius-lg);
+            padding: 32px; transition: all 0.3s ease;
+            position: relative; overflow: hidden;
+        }
+
+        .feature-card::before {
+            content: '';
+            position: absolute; top: 0; left: 0; right: 0;
+            height: 2px; background: var(--green);
+            opacity: 0; transition: opacity 0.3s;
+        }
+
+        .feature-card:hover {
+            border-color: var(--border-green);
+            transform: translateY(-4px);
+            box-shadow: var(--shadow-green);
+        }
+
+        .feature-card:hover::before { opacity: 1; }
+
+        .feature-icon {
+            width: 48px; height: 48px; border-radius: 12px;
+            display: flex; align-items: center; justify-content: center;
+            font-size: 22px; margin-bottom: 20px;
+            background: rgba(62, 207, 142, 0.08);
+            border: 1px solid rgba(62, 207, 142, 0.12);
+        }
+
+        .feature-card h3 { font-size: 18px; font-weight: 700; margin-bottom: 10px; letter-spacing: -0.01em; }
+        .feature-card p { font-size: 14px; color: var(--text-secondary); line-height: 1.7; }
+
+        .feature-tag {
+            display: inline-flex; align-items: center; gap: 4px;
+            margin-top: 16px; padding: 4px 10px; border-radius: 6px;
+            font-size: 11px; font-weight: 600;
+            text-transform: uppercase; letter-spacing: 0.05em;
+            background: rgba(62, 207, 142, 0.08);
+            color: var(--green);
+        }
+
+        /* ---- Showcase ---- */
+        .showcase { border-top: 1px solid var(--border-subtle); }
+
+        .showcase-block {
+            display: grid; grid-template-columns: 1fr 1fr;
+            gap: 80px; align-items: center;
+            padding: 100px 0;
+            border-bottom: 1px solid var(--border-subtle);
+        }
+
+        .showcase-block:nth-child(even) .showcase-content { order: 2; }
+        .showcase-block:nth-child(even) .showcase-visual { order: 1; }
+
+        .showcase-content .section-title { font-size: clamp(28px, 4vw, 40px); }
+
+        .showcase-features {
+            list-style: none; margin-top: 32px;
+            display: flex; flex-direction: column; gap: 16px;
+        }
+
+        .showcase-features li {
+            display: flex; gap: 12px; align-items: flex-start;
+            font-size: 15px; color: var(--text-secondary); line-height: 1.6;
+        }
+
+        .showcase-features li .check {
+            color: var(--green); font-size: 18px;
+            flex-shrink: 0; margin-top: 2px;
+        }
+
+        .showcase-visual {
+            background: var(--bg-card);
+            border: 1px solid var(--border-subtle);
+            border-radius: var(--radius-lg);
+            padding: 32px; position: relative;
+        }
+
+        /* Commit Readiness Visual */
+        .readiness-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 24px; }
+        .readiness-verdict { display: flex; align-items: center; gap: 10px; }
+
+        .verdict-icon {
+            width: 36px; height: 36px; border-radius: 10px;
+            display: flex; align-items: center; justify-content: center; font-size: 18px;
+        }
+
+        .verdict-icon.caution { background: rgba(245, 166, 35, 0.15); color: var(--amber); }
+        .verdict-text { font-size: 16px; font-weight: 700; }
+        .readiness-score { font-family: var(--font-mono); font-size: 24px; font-weight: 700; color: var(--amber); }
+        .readiness-items { display: flex; flex-direction: column; gap: 10px; }
+
+        .readiness-item {
+            display: flex; align-items: center; gap: 12px;
+            padding: 12px 16px; border-radius: 10px;
+            background: rgba(255, 255, 255, 0.02);
+            border: 1px solid rgba(255, 255, 255, 0.04);
+            font-size: 13px;
+        }
+
+        .readiness-dot { width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0; }
+        .readiness-dot.red { background: var(--rose); }
+        .readiness-dot.yellow { background: var(--amber); }
+        .readiness-dot.green { background: var(--green); }
+        .readiness-item-text { flex: 1; color: var(--text-secondary); }
+
+        .readiness-item-badge { font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 4px; }
+        .badge-fix { background: rgba(239, 68, 68, 0.15); color: var(--rose); }
+        .badge-warn { background: rgba(245, 166, 35, 0.15); color: var(--amber); }
+        .badge-ok { background: rgba(62, 207, 142, 0.15); color: var(--green); }
+
+        /* Signal Visual */
+        .signal-list { display: flex; flex-direction: column; gap: 14px; }
+
+        .signal-item {
+            padding: 16px; border-radius: 10px;
+            background: rgba(255, 255, 255, 0.02);
+            border: 1px solid rgba(255, 255, 255, 0.04);
+        }
+
+        .signal-top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+
+        .signal-source {
+            font-size: 11px; font-family: var(--font-mono);
+            color: var(--text-muted); padding: 2px 8px;
+            border-radius: 4px; background: rgba(255, 255, 255, 0.04);
+        }
+
+        .confidence-badge { font-size: 11px; font-weight: 600; padding: 3px 10px; border-radius: 6px; }
+        .confidence-high { background: rgba(62, 207, 142, 0.12); color: var(--green); }
+        .confidence-medium { background: rgba(245, 166, 35, 0.12); color: var(--amber); }
+        .signal-message { font-size: 13px; color: var(--text-secondary); line-height: 1.6; }
+
+        .signal-reason {
+            font-size: 12px; color: var(--text-muted); margin-top: 8px;
+            padding-top: 8px; border-top: 1px solid rgba(255, 255, 255, 0.04);
+        }
+
+        .signal-reason strong { color: var(--green); }
+
+        /* ---- Framework Support ---- */
+        .frameworks {
+            background: var(--bg-secondary);
+            border-top: 1px solid var(--border-subtle);
+            border-bottom: 1px solid var(--border-subtle);
+        }
+
+        .frameworks-header { text-align: center; margin-bottom: 64px; }
+        .frameworks-header .section-subtitle { margin: 0 auto; }
+
+        .framework-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; }
+
+        .framework-item {
+            display: flex; flex-direction: column; align-items: center;
+            gap: 12px; padding: 28px 20px;
+            background: var(--bg-card);
+            border: 1px solid var(--border-subtle);
+            border-radius: var(--radius-md);
+            transition: all 0.3s ease;
+        }
+
+        .framework-item:hover {
+            border-color: var(--border-green);
+            transform: translateY(-2px);
+        }
+
+        .framework-logo { font-size: 32px; height: 40px; display: flex; align-items: center; }
+        .framework-name { font-size: 14px; font-weight: 600; }
+        .framework-detail { font-size: 12px; color: var(--text-muted); text-align: center; }
+
+        /* ---- Privacy ---- */
+        .privacy-flow { display: flex; flex-direction: column; gap: 16px; }
+
+        .privacy-step {
+            display: flex; align-items: center; gap: 16px;
+            padding: 14px 18px; border-radius: 10px;
+            background: rgba(255, 255, 255, 0.02);
+            border: 1px solid rgba(255, 255, 255, 0.04);
+        }
+
+        .privacy-step-num {
+            width: 28px; height: 28px; border-radius: 8px;
+            background: rgba(62, 207, 142, 0.12);
+            color: var(--green);
+            display: flex; align-items: center; justify-content: center;
+            font-size: 13px; font-weight: 700; flex-shrink: 0;
+        }
+
+        .privacy-step-text { font-size: 13px; color: var(--text-secondary); }
+        .privacy-step-text strong { color: var(--text-primary); }
+
+        .redacted-preview {
+            margin-top: 20px; padding: 16px; border-radius: 10px;
+            background: rgba(0, 0, 0, 0.4);
+            font-family: var(--font-mono); font-size: 12px;
+        }
+
+        .redacted-line { padding: 3px 0; color: var(--text-secondary); }
+
+        .redacted {
+            background: rgba(239, 68, 68, 0.15); color: var(--rose);
+            padding: 1px 6px; border-radius: 3px; text-decoration: line-through;
+        }
+
+        .redacted-replacement {
+            background: rgba(62, 207, 142, 0.15); color: var(--green);
+            padding: 1px 6px; border-radius: 3px;
+        }
+
+        /* ---- How It Works ---- */
+        .how-it-works-header { text-align: center; margin-bottom: 64px; }
+        .how-it-works-header .section-subtitle { margin: 0 auto; }
+
+        .steps {
+            display: grid; grid-template-columns: repeat(4, 1fr);
+            gap: 24px; position: relative;
+        }
+
+        .steps::before {
+            content: '';
+            position: absolute; top: 40px; left: 12.5%; right: 12.5%;
+            height: 2px;
+            background: linear-gradient(90deg, var(--green), rgba(62, 207, 142, 0.3), var(--green));
+            opacity: 0.3;
+        }
+
+        .step { text-align: center; position: relative; }
+
+        .step-number {
+            width: 48px; height: 48px; border-radius: 14px;
+            background: var(--bg-card);
+            border: 2px solid var(--green);
+            display: flex; align-items: center; justify-content: center;
+            font-size: 18px; font-weight: 800;
+            color: var(--green);
+            margin: 0 auto 20px;
+            position: relative; z-index: 1;
+        }
+
+        .step h4 { font-size: 16px; font-weight: 700; margin-bottom: 8px; }
+        .step p { font-size: 14px; color: var(--text-secondary); line-height: 1.6; }
+
+        /* ---- Quote ---- */
+        .quote-section {
+            background: var(--bg-secondary);
+            border-top: 1px solid var(--border-subtle);
+            border-bottom: 1px solid var(--border-subtle);
+        }
+
+        .quote-card { text-align: center; max-width: 700px; margin: 0 auto; }
+
+        .quote-logo {
+            width: 56px; height: 56px; margin: 0 auto 24px;
+        }
+
+        .quote-logo img { width: 100%; height: 100%; object-fit: contain; }
+
+        .quote-text {
+            font-size: 24px; font-weight: 500; line-height: 1.6;
+            letter-spacing: -0.01em; margin-bottom: 24px;
+            color: var(--text-primary);
+        }
+
+        .quote-author { font-size: 14px; color: var(--green); font-weight: 600; }
+
+        /* ---- Register CTA ---- */
+        .cta-section { position: relative; overflow: hidden; }
+
+        .cta-section::before {
+            content: '';
+            position: absolute; top: 50%; left: 50%;
+            transform: translate(-50%, -50%);
+            width: 1000px; height: 600px;
+            background: radial-gradient(ellipse, rgba(62, 207, 142, 0.08) 0%, transparent 70%);
+            pointer-events: none;
+        }
+
+        .cta-content { text-align: center; position: relative; z-index: 1; }
+        .cta-content .section-title { font-size: clamp(32px, 5vw, 52px); }
+        .cta-content .section-subtitle { margin: 0 auto 48px; max-width: 520px; }
+
+        .register-form { max-width: 560px; margin: 0 auto; }
+
+        .form-card {
+            background: var(--bg-card);
+            border: 1px solid var(--border-subtle);
+            border-radius: var(--radius-xl);
+            padding: 40px;
+            box-shadow: var(--shadow-card);
+        }
+
+        .form-group { margin-bottom: 16px; }
+
+        .form-label {
+            display: block; font-size: 13px; font-weight: 600;
+            color: var(--text-secondary); margin-bottom: 6px;
+        }
+
+        .form-input {
+            width: 100%; padding: 14px 18px;
+            background: rgba(255, 255, 255, 0.03);
+            border: 1px solid var(--border-subtle);
+            border-radius: var(--radius-md);
+            color: var(--text-primary); font-size: 15px;
+            font-family: var(--font-sans);
+            transition: all 0.2s; outline: none;
+        }
+
+        .form-input::placeholder { color: var(--text-muted); }
+
+        .form-input:focus {
+            border-color: var(--green);
+            box-shadow: 0 0 0 3px rgba(62, 207, 142, 0.1);
+        }
+
+        .form-select {
+            width: 100%; padding: 14px 18px;
+            background: rgba(255, 255, 255, 0.03);
+            border: 1px solid var(--border-subtle);
+            border-radius: var(--radius-md);
+            color: var(--text-primary); font-size: 15px;
+            font-family: var(--font-sans);
+            transition: all 0.2s; outline: none;
+            appearance: none; cursor: pointer;
+            background-image: url("data:image/svg+xml,%3Csvg width='12' height='8' viewBox='0 0 12 8' fill='none' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath d='M1 1.5L6 6.5L11 1.5' stroke='%23666' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+            background-repeat: no-repeat;
+            background-position: right 16px center;
+        }
+
+        .form-select:focus {
+            border-color: var(--green);
+            box-shadow: 0 0 0 3px rgba(62, 207, 142, 0.1);
+        }
+
+        .form-select option { background: var(--bg-card); color: var(--text-primary); }
+        .form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+
+        .form-submit {
+            width: 100%; padding: 16px;
+            background: var(--green);
+            color: #000; border: none;
+            border-radius: var(--radius-md);
+            font-size: 16px; font-weight: 700;
+            font-family: var(--font-sans);
+            cursor: pointer; transition: all 0.3s;
+            margin-top: 8px;
+        }
+
+        .form-submit:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 8px 30px rgba(62, 207, 142, 0.35);
+            background: var(--green-light);
+        }
+
+        .form-submit:disabled {
+            opacity: 0.6; cursor: not-allowed;
+            transform: none; box-shadow: none;
+        }
+
+        .form-privacy { text-align: center; font-size: 12px; color: var(--text-muted); margin-top: 16px; }
+
+        .form-success { display: none; text-align: center; padding: 40px 20px; }
+        .form-success.active { display: block; }
+
+        .form-success-icon {
+            width: 64px; height: 64px; border-radius: 20px;
+            background: rgba(62, 207, 142, 0.12);
+            display: flex; align-items: center; justify-content: center;
+            font-size: 28px; margin: 0 auto 20px; color: var(--green);
+        }
+
+        .form-success h3 { font-size: 22px; font-weight: 700; margin-bottom: 8px; }
+        .form-success p { color: var(--text-secondary); font-size: 15px; }
+
+        /* ---- Footer ---- */
+        .footer {
+            padding: 60px 0 40px;
+            border-top: 1px solid var(--border-subtle);
+        }
+
+        .footer-inner { display: flex; justify-content: space-between; align-items: center; }
+
+        .footer-left { display: flex; align-items: center; gap: 12px; }
+
+        .footer-logo { height: 28px; }
+        .footer-logo img { height: 100%; object-fit: contain; }
+
+        .footer-copy { font-size: 13px; color: var(--text-muted); }
+
+        .footer-links { display: flex; gap: 24px; }
+        .footer-links a { font-size: 13px; color: var(--text-muted); text-decoration: none; transition: color 0.2s; }
+        .footer-links a:hover { color: var(--green); }
+
+        /* ---- Animations ---- */
+        @keyframes fadeInUp {
+            from { opacity: 0; transform: translateY(20px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+
+        @keyframes pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.5; }
+        }
+
+        .animate-on-scroll {
+            opacity: 0; transform: translateY(30px);
+            transition: all 0.6s ease;
+        }
+
+        .animate-on-scroll.visible {
+            opacity: 1; transform: translateY(0);
+        }
+
+        /* ---- Responsive ---- */
+        @media (max-width: 1024px) {
+            .feature-grid { grid-template-columns: repeat(2, 1fr); }
+            .showcase-block { grid-template-columns: 1fr; gap: 40px; }
+            .showcase-block:nth-child(even) .showcase-content { order: 1; }
+            .showcase-block:nth-child(even) .showcase-visual { order: 2; }
+            .framework-grid { grid-template-columns: repeat(4, 1fr); }
+            .steps { grid-template-columns: repeat(2, 1fr); gap: 40px; }
+            .steps::before { display: none; }
+        }
+
+        @media (max-width: 768px) {
+            .section { padding: 80px 0; }
+            .hero { padding: 140px 0 100px; }
+            .nav-links { display: none; }
+            .nav-mobile-toggle { display: block; }
+            .hero-actions { flex-direction: column; }
+            .btn-primary, .btn-secondary { width: 100%; justify-content: center; }
+            .editor-sidebar { display: none; }
+            .problem-grid { grid-template-columns: 1fr; }
+            .feature-grid { grid-template-columns: 1fr; }
+            .framework-grid { grid-template-columns: repeat(2, 1fr); }
+            .steps { grid-template-columns: 1fr; }
+            .social-proof-stats { gap: 32px; }
+            .form-row { grid-template-columns: 1fr; }
+            .footer-inner { flex-direction: column; gap: 24px; text-align: center; }
+        }
+    </style>
+</head>
+<body>
+    <div class="bg-grid"></div>
+    <div class="bg-glow-bottom"></div>
+
+    <!-- Navigation -->
+    <nav class="nav" id="navbar">
+        <div class="container">
+            <div class="nav-inner">
+                <a href="#" class="nav-logo">
+                    <div class="nav-logo-icon">
+                        <img src="assets/hikaflow-icon.png" alt="Hikaflow" />
+                    </div>
+                    <span class="nav-logo-text">Hikaflow</span>
+                </a>
+                <ul class="nav-links">
+                    <li><a href="#features">Features</a></li>
+                    <li><a href="#how-it-works">How It Works</a></li>
+                    <li><a href="#privacy">Privacy</a></li>
+                    <li><a href="#register" class="nav-cta">Get Early Access</a></li>
+                </ul>
+                <button class="nav-mobile-toggle" onclick="document.querySelector('.nav-links').classList.toggle('show')" aria-label="Toggle menu">
+                    <svg width="24" height="24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12h18M3 6h18M3 18h18"/></svg>
+                </button>
+            </div>
+        </div>
+    </nav>
+
+    <!-- Hero -->
+    <section class="hero">
+        <div class="container">
+            <div class="hero-logo">
+                <img src="assets/hikaflow-icon.png" alt="Hikaflow" />
+            </div>
+            <div class="hero-badge">
+                <span class="hero-badge-dot"></span>
+                Now in Early Access for VS Code
+            </div>
+            <h1>
+                Know your <span class="green-text">blast radius</span><br>
+                before you commit.
+            </h1>
+            <p class="hero-subtitle">
+                Hikaflow is the change-intelligence layer for VS Code. See exactly which files break, predict regressions from git history, and ship safer code &mdash; all without leaving your editor.
+            </p>
+            <div class="hero-actions">
+                <a href="#register" class="btn-primary">
+                    <svg width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+                    Register Interest
+                </a>
+                <a href="#features" class="btn-secondary">
+                    <svg width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 9l6 6 6-6"/></svg>
+                    See Features
+                </a>
+            </div>
+
+            <!-- Editor Mockup -->
+            <div class="editor-container">
+                <div class="editor">
+                    <div class="editor-titlebar">
+                        <div class="editor-dots">
+                            <span class="editor-dot red"></span>
+                            <span class="editor-dot yellow"></span>
+                            <span class="editor-dot green"></span>
+                        </div>
+                        <span class="editor-title">paymentService.ts &mdash; hikaflow</span>
+                        <span></span>
+                    </div>
+                    <div class="editor-tab-bar">
+                        <div class="editor-tab active">paymentService.ts</div>
+                        <div class="editor-tab">checkout.tsx</div>
+                        <div class="editor-tab">api/routes.ts</div>
+                    </div>
+                    <div class="editor-body">
+                        <div class="editor-gutter">
+                            <div class="gutter-line"><span class="gutter-dot green"></span>14</div>
+                            <div class="gutter-line">15</div>
+                            <div class="gutter-line"><span class="gutter-dot yellow"></span>16</div>
+                            <div class="gutter-line">17</div>
+                            <div class="gutter-line"><span class="gutter-dot red"></span>18</div>
+                            <div class="gutter-line">19</div>
+                            <div class="gutter-line"><span class="gutter-dot red"></span>20</div>
+                            <div class="gutter-line">21</div>
+                            <div class="gutter-line"><span class="gutter-dot yellow"></span>22</div>
+                            <div class="gutter-line">23</div>
+                            <div class="gutter-line"><span class="gutter-dot green"></span>24</div>
+                            <div class="gutter-line">25</div>
+                            <div class="gutter-line">26</div>
+                        </div>
+                        <div class="editor-code">
+                            <div class="code-line"><span class="code-keyword">export</span> <span class="code-keyword">async function</span> <span class="code-function">processPayment</span><span class="code-plain">(</span></div>
+                            <div class="code-line"><span class="code-plain">  </span><span class="code-variable">amount</span><span class="code-operator">:</span> <span class="code-type">number</span><span class="code-plain">,</span></div>
+                            <div class="code-line"><span class="code-plain">  </span><span class="code-variable">currency</span><span class="code-operator">:</span> <span class="code-type">Currency</span><span class="code-plain">,</span> <span class="code-comment">// changed param type</span></div>
+                            <div class="code-line"><span class="code-plain">  </span><span class="code-variable">metadata</span><span class="code-operator">?:</span> <span class="code-type">PaymentMeta</span></div>
+                            <div class="code-line"><span class="code-plain">)</span><span class="code-operator">:</span> <span class="code-type">Promise</span><span class="code-operator">&lt;</span><span class="code-type">PaymentResult</span><span class="code-operator">&gt;</span> <span class="code-plain">{</span></div>
+                            <div class="code-line"><span class="code-plain">  </span><span class="code-keyword">const</span> <span class="code-variable">validated</span> <span class="code-operator">=</span> <span class="code-function">validateAmount</span><span class="code-plain">(</span><span class="code-variable">amount</span><span class="code-plain">);</span></div>
+                            <div class="code-line"><span class="code-plain">  </span><span class="code-keyword">const</span> <span class="code-variable">rate</span> <span class="code-operator">=</span> <span class="code-keyword">await</span> <span class="code-function">getExchangeRate</span><span class="code-plain">(</span><span class="code-variable">currency</span><span class="code-plain">);</span></div>
+                            <div class="code-line"></div>
+                            <div class="code-line"><span class="code-plain">  </span><span class="code-keyword">return</span> <span class="code-function">stripe</span><span class="code-plain">.</span><span class="code-function">charges</span><span class="code-plain">.</span><span class="code-function">create</span><span class="code-plain">({</span></div>
+                            <div class="code-line"><span class="code-plain">    </span><span class="code-variable">amount</span><span class="code-operator">:</span> <span class="code-variable">validated</span> <span class="code-operator">*</span> <span class="code-variable">rate</span><span class="code-plain">,</span></div>
+                            <div class="code-line"><span class="code-plain">    </span><span class="code-variable">currency</span><span class="code-operator">:</span> <span class="code-variable">currency</span><span class="code-plain">.</span><span class="code-variable">code</span><span class="code-plain">,</span></div>
+                            <div class="code-line"><span class="code-plain">  });</span></div>
+                            <div class="code-line"><span class="code-plain">}</span></div>
+                        </div>
+                        <div class="editor-sidebar">
+                            <div class="sidebar-title" style="display: flex; align-items: center; gap: 6px;">
+                                <img src="assets/hikaflow-icon.png" alt="" style="width: 14px; height: 14px; object-fit: contain;">
+                                Hikaflow Analysis
+                            </div>
+                            <div class="sidebar-item">
+                                <div class="sidebar-icon error">!</div>
+                                <div>
+                                    <div class="sidebar-item-label">Breaking Change</div>
+                                    <div class="sidebar-item-text"><code>currency</code> param type changed. 12 call sites affected.</div>
+                                </div>
+                            </div>
+                            <div class="sidebar-item">
+                                <div class="sidebar-icon warning">~</div>
+                                <div>
+                                    <div class="sidebar-item-label">Blast Radius: 8 files</div>
+                                    <div class="sidebar-item-text">checkout.tsx, billing.ts, refunds.ts + 5 more</div>
+                                </div>
+                            </div>
+                            <div class="sidebar-item">
+                                <div class="sidebar-icon info">i</div>
+                                <div>
+                                    <div class="sidebar-item-label">Regression Risk: High</div>
+                                    <div class="sidebar-item-text">3 reverts in last 90 days. 2 active Sentry errors.</div>
+                                </div>
+                            </div>
+                            <div class="sidebar-item">
+                                <div class="sidebar-icon success">&#10003;</div>
+                                <div>
+                                    <div class="sidebar-item-label">Tests: 4/6 passing</div>
+                                    <div class="sidebar-item-text">2 impacted tests need updates</div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="social-proof">
+                <div class="social-proof-stats">
+                    <div class="stat"><div class="stat-value">25+</div><div class="stat-label">Analysis Signals</div></div>
+                    <div class="stat"><div class="stat-value">11</div><div class="stat-label">Languages Supported</div></div>
+                    <div class="stat"><div class="stat-value">7</div><div class="stat-label">Framework Profiles</div></div>
+                    <div class="stat"><div class="stat-value">6</div><div class="stat-label">AI Providers</div></div>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- Problem Section -->
+    <section class="section problem-section" id="problem">
+        <div class="container">
+            <div class="problem-grid animate-on-scroll">
+                <div>
+                    <span class="section-label">The Problem</span>
+                    <h2 class="section-title">You&rsquo;re shipping <span class="green-text">blind.</span></h2>
+                    <p class="section-subtitle" style="margin-bottom: 40px;">Every commit is a gamble. You have no idea what breaks until CI fails, reviewers catch it, or worse &mdash; users report it.</p>
+                    <ul class="problem-list">
+                        <li class="problem-item">
+                            <div class="problem-icon">&#128165;</div>
+                            <div class="problem-text">
+                                <h4>Hidden blast radius</h4>
+                                <p>A "small change" silently breaks 12 files across 3 teams. Nobody sees it until Friday deploy.</p>
+                            </div>
+                        </li>
+                        <li class="problem-item">
+                            <div class="problem-icon">&#128260;</div>
+                            <div class="problem-text">
+                                <h4>Repeat regressions</h4>
+                                <p>The same file breaks again. And again. Nobody remembers the last 3 reverts on that function.</p>
+                            </div>
+                        </li>
+                        <li class="problem-item">
+                            <div class="problem-icon">&#128683;</div>
+                            <div class="problem-text">
+                                <h4>Breaking API contracts</h4>
+                                <p>You rename a parameter. 47 call sites break. You only find out from errors scattered across 20 files.</p>
+                            </div>
+                        </li>
+                        <li class="problem-item">
+                            <div class="problem-icon">&#128580;</div>
+                            <div class="problem-text">
+                                <h4>Review fatigue</h4>
+                                <p>PRs with 500 lines. No context on what actually matters. Reviewers skim and approve.</p>
+                            </div>
+                        </li>
+                    </ul>
+                </div>
+                <div class="solution-visual">
+                    <div class="sidebar-title" style="margin-bottom: 20px; display: flex; align-items: center; gap: 6px; color: var(--green);">
+                        <img src="assets/hikaflow-icon.png" alt="" style="width: 14px; height: 14px; object-fit: contain;">
+                        What Hikaflow shows you instead
+                    </div>
+                    <div class="solution-terminal">
+                        <div class="terminal-line"><span class="terminal-prompt">$</span><span class="terminal-text">git commit -m "refactor payment flow"</span></div>
+                        <br>
+                        <div class="terminal-line"><span class="terminal-highlight">&#9632;</span><span class="terminal-text"><strong style="color: var(--green);">Hikaflow Pre-Commit Gate</strong></span></div>
+                        <br>
+                        <div class="terminal-line"><span class="terminal-danger">&#9679;</span><span class="terminal-text">Breaking: <code>processPayment</code> signature changed</span></div>
+                        <div class="terminal-line"><span class="terminal-text" style="padding-left: 18px;">12 consumers need migration</span></div>
+                        <br>
+                        <div class="terminal-line"><span class="terminal-warning">&#9679;</span><span class="terminal-text">Blast radius: 8 files across 3 modules</span></div>
+                        <div class="terminal-line"><span class="terminal-text" style="padding-left: 18px;">checkout.tsx, billing.ts, refunds.ts...</span></div>
+                        <br>
+                        <div class="terminal-line"><span class="terminal-warning">&#9679;</span><span class="terminal-text">Regression risk: <strong style="color: var(--rose);">HIGH</strong></span></div>
+                        <div class="terminal-line"><span class="terminal-text" style="padding-left: 18px;">3 reverts in 90d | 2 active Sentry issues</span></div>
+                        <br>
+                        <div class="terminal-line"><span class="terminal-highlight">&#9679;</span><span class="terminal-text">Tests: 4/6 passing (2 need update)</span></div>
+                        <br>
+                        <div class="terminal-line"><span class="terminal-text" style="color: var(--text-muted);">Verdict: </span><span class="terminal-warning"><strong>Fix 1 blocker before commit</strong></span></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- Features Grid -->
+    <section class="section" id="features">
+        <div class="container">
+            <div class="features-header animate-on-scroll">
+                <span class="section-label">Core Capabilities</span>
+                <h2 class="section-title">Everything you need to<br><span class="green-text">ship with confidence</span></h2>
+                <p class="section-subtitle">Compiler-accurate analysis, not regex guessing. Every signal explains why it's there.</p>
+            </div>
+            <div class="feature-grid">
+                <div class="feature-card animate-on-scroll">
+                    <div class="feature-icon">&#127919;</div>
+                    <h3>Blast Radius Analysis</h3>
+                    <p>See exactly which files are affected by your changes in real-time. Colored gutter dots show risk level as you type &mdash; powered by the TypeScript Language Service.</p>
+                    <span class="feature-tag">Compiler-Verified</span>
+                </div>
+                <div class="feature-card animate-on-scroll">
+                    <div class="feature-icon">&#128200;</div>
+                    <h3>Regression Risk Scoring</h3>
+                    <p>Cross-references git history, production errors (Sentry), and the current diff to produce a per-file regression score. Know which files have broken before.</p>
+                    <span class="feature-tag">3-Source Analysis</span>
+                </div>
+                <div class="feature-card animate-on-scroll">
+                    <div class="feature-icon">&#129302;</div>
+                    <h3>Developer Impact Report</h3>
+                    <p>AI-powered per-file analysis: what actually changed semantically, what breaks, how consumers are affected, and copy-paste-ready fixes.</p>
+                    <span class="feature-tag">AI-Powered</span>
+                </div>
+                <div class="feature-card animate-on-scroll">
+                    <div class="feature-icon">&#128737;</div>
+                    <h3>Pre-Commit Gate</h3>
+                    <p>Auto-opens before every commit. Shows blockers, warnings, verified checks, and honest "not verified" gaps. Your last line of defense.</p>
+                    <span class="feature-tag">Real-Time</span>
+                </div>
+                <div class="feature-card animate-on-scroll">
+                    <div class="feature-icon">&#128295;</div>
+                    <h3>Fix Safely</h3>
+                    <p>An AI build agent that validates every change. Runs typecheck + impacted tests after each patch. Auto-repairs up to 3 times before asking for human review.</p>
+                    <span class="feature-tag">AI-Powered</span>
+                </div>
+                <div class="feature-card animate-on-scroll">
+                    <div class="feature-icon">&#128161;</div>
+                    <h3>Breaking Change Guard</h3>
+                    <p>Watches every function signature change. Detects parameter additions, removals, type changes, and return type changes. Shows all affected consumers.</p>
+                    <span class="feature-tag">Compiler-Verified</span>
+                </div>
+                <div class="feature-card animate-on-scroll">
+                    <div class="feature-icon">&#128203;</div>
+                    <h3>Institutional Memory</h3>
+                    <p>Mines 365 days of git history for reverts, bug-fix clusters, and churn. Your codebase has a memory &mdash; Hikaflow reads it.</p>
+                    <span class="feature-tag">History Mining</span>
+                </div>
+                <div class="feature-card animate-on-scroll">
+                    <div class="feature-icon">&#9889;</div>
+                    <h3>Shadow Testing</h3>
+                    <p>Runs impacted tests silently in the background while you work. No popup on success. Discreet notification only on failure. You know before you commit.</p>
+                    <span class="feature-tag">Background</span>
+                </div>
+                <div class="feature-card animate-on-scroll">
+                    <div class="feature-icon">&#128293;</div>
+                    <h3>Hotspot Heatmap</h3>
+                    <p>Ranks every file by combined risk: health score, blast radius, test coverage, change frequency. See where technical debt is concentrated at a glance.</p>
+                    <span class="feature-tag">Multi-Signal</span>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- Showcase: Pre-Commit Readiness -->
+    <section class="section showcase">
+        <div class="container">
+            <div class="showcase-block animate-on-scroll">
+                <div class="showcase-content">
+                    <span class="section-label">Commit Gate</span>
+                    <h2 class="section-title">Never commit<br><span class="green-text">another surprise.</span></h2>
+                    <p class="section-subtitle">Hikaflow auto-opens before every commit and shows exactly what could break, what was verified, and what wasn't checked.</p>
+                    <ul class="showcase-features">
+                        <li><span class="check">&#10003;</span> Blocking issues that must be fixed before commit</li>
+                        <li><span class="check">&#10003;</span> Warnings that can be acknowledged with conscious risk</li>
+                        <li><span class="check">&#10003;</span> Evidence of what was actually verified (tests, typecheck)</li>
+                        <li><span class="check">&#10003;</span> Honest "not verified" section &mdash; no false safety claims</li>
+                        <li><span class="check">&#10003;</span> One-click "Fix Safely" actions for every blocker</li>
+                    </ul>
+                </div>
+                <div class="showcase-visual">
+                    <div class="readiness-header">
+                        <div class="readiness-verdict">
+                            <div class="verdict-icon caution">&#9888;</div>
+                            <span class="verdict-text">1 Blocker Found</span>
+                        </div>
+                        <span class="readiness-score">72/100</span>
+                    </div>
+                    <div class="readiness-items">
+                        <div class="readiness-item"><span class="readiness-dot red"></span><span class="readiness-item-text">Breaking API change: <code>processPayment</code> signature</span><span class="readiness-item-badge badge-fix">Fix Required</span></div>
+                        <div class="readiness-item"><span class="readiness-dot yellow"></span><span class="readiness-item-text">2 impacted tests failing after change</span><span class="readiness-item-badge badge-warn">Warning</span></div>
+                        <div class="readiness-item"><span class="readiness-dot yellow"></span><span class="readiness-item-text">Regression risk HIGH on <code>billing.ts</code> (3 prior reverts)</span><span class="readiness-item-badge badge-warn">Warning</span></div>
+                        <div class="readiness-item"><span class="readiness-dot green"></span><span class="readiness-item-text">TypeScript compilation: passing</span><span class="readiness-item-badge badge-ok">Verified</span></div>
+                        <div class="readiness-item"><span class="readiness-dot green"></span><span class="readiness-item-text">No circular dependencies introduced</span><span class="readiness-item-badge badge-ok">Verified</span></div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="showcase-block animate-on-scroll">
+                <div class="showcase-content">
+                    <span class="section-label">Signal System</span>
+                    <h2 class="section-title">Every warning explains<br><span class="green-text">exactly why.</span></h2>
+                    <p class="section-subtitle">No black-box warnings. Every signal carries a confidence level, provenance, and clickable evidence anchors.</p>
+                    <ul class="showcase-features">
+                        <li><span class="check">&#10003;</span> High / Medium / Low confidence ratings on every signal</li>
+                        <li><span class="check">&#10003;</span> Provenance tracking: which analyzer, which method, when</li>
+                        <li><span class="check">&#10003;</span> Clickable "Why?" explanations with file + line evidence</li>
+                        <li><span class="check">&#10003;</span> Trust Modes filter noise: Strict / Balanced / Quiet</li>
+                    </ul>
+                </div>
+                <div class="showcase-visual">
+                    <div class="sidebar-title" style="margin-bottom: 16px;">Active Signals</div>
+                    <div class="signal-list">
+                        <div class="signal-item">
+                            <div class="signal-top"><span class="signal-source">BreakingChangeAnalyzer</span><span class="confidence-badge confidence-high">High Confidence</span></div>
+                            <div class="signal-message">Parameter <code>currency</code> changed from <code>string</code> to <code>Currency</code> &mdash; 12 consumers will fail at compile time.</div>
+                            <div class="signal-reason"><strong>Why?</strong> Compiler-verified via TypeScript Language Service. All 12 call sites resolved through import analysis.</div>
+                        </div>
+                        <div class="signal-item">
+                            <div class="signal-top"><span class="signal-source">FragilityScorer</span><span class="confidence-badge confidence-high">High Confidence</span></div>
+                            <div class="signal-message"><code>paymentService.ts</code> has a fragility score of 38/50. High revert history.</div>
+                            <div class="signal-reason"><strong>Why?</strong> 3 reverts in 90 days. Last: "Fix payment processing crash" &mdash; Nov 15, 2025.</div>
+                        </div>
+                        <div class="signal-item">
+                            <div class="signal-top"><span class="signal-source">SentryIntegration</span><span class="confidence-badge confidence-medium">Medium Confidence</span></div>
+                            <div class="signal-message">2 active production errors in this file affecting ~340 users.</div>
+                            <div class="signal-reason"><strong>Why?</strong> Mapped via source map resolution. Error: "Cannot read property 'code' of undefined" &mdash; checkout flow.</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- Framework Support -->
+    <section class="section frameworks" id="frameworks">
+        <div class="container">
+            <div class="frameworks-header animate-on-scroll">
+                <span class="section-label">Framework Aware</span>
+                <h2 class="section-title">Works with <span class="green-text">your stack</span></h2>
+                <p class="section-subtitle">Hikaflow auto-detects your framework and applies specialized analysis. Not generic &mdash; framework-specific.</p>
+            </div>
+            <div class="framework-grid animate-on-scroll">
+                <div class="framework-item"><div class="framework-logo">&#9883;</div><span class="framework-name">React / Next.js</span><span class="framework-detail">Hook patterns, JSX bindings, context flows</span></div>
+                <div class="framework-item"><div class="framework-logo">&#9881;</div><span class="framework-name">Vue / Nuxt</span><span class="framework-detail">Template/script analysis, Vue-specific patterns</span></div>
+                <div class="framework-item"><div class="framework-logo">&#9670;</div><span class="framework-name">Angular</span><span class="framework-detail">Module detection, component analysis</span></div>
+                <div class="framework-item"><div class="framework-logo">&#127793;</div><span class="framework-name">Svelte / SvelteKit</span><span class="framework-detail">Svelte file analysis, reactive patterns</span></div>
+                <div class="framework-item"><div class="framework-logo">&#128013;</div><span class="framework-name">Python</span><span class="framework-detail">Django, Flask auto-detected</span></div>
+                <div class="framework-item"><div class="framework-logo">&#128430;</div><span class="framework-name">Go</span><span class="framework-detail">go.mod detection, package analysis</span></div>
+                <div class="framework-item"><div class="framework-logo">&#9898;</div><span class="framework-name">TypeScript</span><span class="framework-detail">Compiler-level symbol resolution</span></div>
+                <div class="framework-item"><div class="framework-logo">&#128311;</div><span class="framework-name">JavaScript</span><span class="framework-detail">ESM &amp; CJS, JSX, MJS support</span></div>
+            </div>
+        </div>
+    </section>
+
+    <!-- Privacy -->
+    <section class="section" id="privacy">
+        <div class="container">
+            <div class="showcase-block animate-on-scroll">
+                <div class="showcase-content">
+                    <span class="section-label">Enterprise-Safe AI</span>
+                    <h2 class="section-title">Your secrets<br><span class="green-text">never leave.</span></h2>
+                    <p class="section-subtitle">Every AI request passes through a multi-layer Privacy Gate. API keys, passwords, tokens, and paths are automatically stripped.</p>
+                    <ul class="showcase-features">
+                        <li><span class="check">&#10003;</span> 12+ secret patterns auto-detected and redacted</li>
+                        <li><span class="check">&#10003;</span> .env, credentials.json, *.pem files blocked entirely</li>
+                        <li><span class="check">&#10003;</span> Full audit log: what was sent, when, to which model</li>
+                        <li><span class="check">&#10003;</span> Preview mode to inspect exactly what leaves your machine</li>
+                        <li><span class="check">&#10003;</span> Multi-provider: OpenAI, Anthropic, Google, Ollama (local)</li>
+                    </ul>
+                </div>
+                <div class="showcase-visual">
+                    <div class="sidebar-title" style="margin-bottom: 16px;">Privacy Gate Pipeline</div>
+                    <div class="privacy-flow">
+                        <div class="privacy-step"><div class="privacy-step-num">1</div><div class="privacy-step-text"><strong>Secret detection</strong> &mdash; API keys, JWT tokens, OAuth, passwords, private keys</div></div>
+                        <div class="privacy-step"><div class="privacy-step-num">2</div><div class="privacy-step-text"><strong>Path redaction</strong> &mdash; Absolute paths replaced with relative placeholders</div></div>
+                        <div class="privacy-step"><div class="privacy-step-num">3</div><div class="privacy-step-text"><strong>PII removal</strong> &mdash; Emails, IP addresses, credential URLs stripped</div></div>
+                        <div class="privacy-step"><div class="privacy-step-num">4</div><div class="privacy-step-text"><strong>Audit logging</strong> &mdash; Metadata logged, content never stored</div></div>
+                    </div>
+                    <div class="redacted-preview">
+                        <div class="redacted-line"><span style="color: var(--text-muted);">// Before Privacy Gate:</span></div>
+                        <div class="redacted-line">const apiKey = <span class="redacted">"sk-proj-a3f8..."</span></div>
+                        <div class="redacted-line" style="margin-bottom: 8px;">const path = <span class="redacted">"/Users/dev/project/src"</span></div>
+                        <div class="redacted-line"><span style="color: var(--text-muted);">// After Privacy Gate:</span></div>
+                        <div class="redacted-line">const apiKey = <span class="redacted-replacement">[REDACTED_API_KEY]</span></div>
+                        <div class="redacted-line">const path = <span class="redacted-replacement">[PROJECT_ROOT]/src</span></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- How It Works -->
+    <section class="section" id="how-it-works" style="background: var(--bg-secondary); border-top: 1px solid var(--border-subtle); border-bottom: 1px solid var(--border-subtle);">
+        <div class="container">
+            <div class="how-it-works-header animate-on-scroll">
+                <span class="section-label">How It Works</span>
+                <h2 class="section-title">From install to <span class="green-text">insight in minutes</span></h2>
+                <p class="section-subtitle">No configuration required. Hikaflow auto-detects your framework, maps your dependencies, and starts analyzing immediately.</p>
+            </div>
+            <div class="steps animate-on-scroll">
+                <div class="step"><div class="step-number">1</div><h4>Install Extension</h4><p>One click from the VS Code Marketplace. Works immediately with zero config.</p></div>
+                <div class="step"><div class="step-number">2</div><h4>Auto-Detect</h4><p>Hikaflow scans your project, detects the framework, and builds a dependency graph.</p></div>
+                <div class="step"><div class="step-number">3</div><h4>Edit Your Code</h4><p>Gutter dots, inline warnings, and sidebar signals appear in real-time as you type.</p></div>
+                <div class="step"><div class="step-number">4</div><h4>Commit Safely</h4><p>The pre-commit gate shows blast radius, regressions, and test gaps before you push.</p></div>
+            </div>
+        </div>
+    </section>
+
+    <!-- Quote -->
+    <section class="section quote-section">
+        <div class="container">
+            <div class="quote-card animate-on-scroll">
+                <div class="quote-logo">
+                    <img src="assets/hikaflow-icon.png" alt="Hikaflow" />
+                </div>
+                <p class="quote-text">Engineering the Future of Software Teams.</p>
+                <p class="quote-author">The Hikaflow Team</p>
+            </div>
+        </div>
+    </section>
+
+    <!-- Register Interest -->
+    <section class="section cta-section" id="register">
+        <div class="container">
+            <div class="cta-content">
+                <span class="section-label">Early Access</span>
+                <h2 class="section-title">Be the first to<br><span class="green-text">ship with confidence</span></h2>
+                <p class="section-subtitle">Join the early access list. We'll notify you when Hikaflow is ready for your team.</p>
+                <div class="register-form">
+                    <div class="form-card">
+                        <form id="registerForm">
+                            <div class="form-row">
+                                <div class="form-group"><label class="form-label" for="firstName">First Name</label><input type="text" id="firstName" name="firstName" class="form-input" placeholder="Jane" required></div>
+                                <div class="form-group"><label class="form-label" for="lastName">Last Name</label><input type="text" id="lastName" name="lastName" class="form-input" placeholder="Smith" required></div>
+                            </div>
+                            <div class="form-group"><label class="form-label" for="email">Work Email</label><input type="email" id="email" name="email" class="form-input" placeholder="jane@company.com" required></div>
+                            <div class="form-group">
+                                <label class="form-label" for="role">Your Role</label>
+                                <select id="role" name="role" class="form-select" required>
+                                    <option value="" disabled selected>Select your role</option>
+                                    <option value="developer">Software Developer / Engineer</option>
+                                    <option value="lead">Tech Lead / Staff Engineer</option>
+                                    <option value="manager">Engineering Manager</option>
+                                    <option value="devops">DevOps / SRE</option>
+                                    <option value="founder">Founder / CTO</option>
+                                    <option value="student">Student / Learning</option>
+                                    <option value="other">Other</option>
+                                </select>
+                            </div>
+                            <div class="form-group">
+                                <label class="form-label" for="teamSize">Team Size</label>
+                                <select id="teamSize" name="teamSize" class="form-select" required>
+                                    <option value="" disabled selected>How large is your team?</option>
+                                    <option value="solo">Just me</option>
+                                    <option value="small">2-10 developers</option>
+                                    <option value="medium">11-50 developers</option>
+                                    <option value="large">51-200 developers</option>
+                                    <option value="enterprise">200+ developers</option>
+                                </select>
+                            </div>
+                            <div class="form-group"><label class="form-label" for="stack">Primary Stack (optional)</label><input type="text" id="stack" name="stack" class="form-input" placeholder="e.g. React + Node, Vue + Python, Angular + Go"></div>
+                            <button type="submit" class="form-submit" id="submitBtn">Register for Early Access</button>
+                        </form>
+                        <div class="form-success" id="formSuccess">
+                            <div class="form-success-icon">&#10003;</div>
+                            <h3>You're on the list!</h3>
+                            <p>We'll reach out when Hikaflow is ready for you. In the meantime, keep shipping safely.</p>
+                        </div>
+                        <p class="form-privacy">No spam, ever. We'll only email you about Hikaflow availability.</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- Footer -->
+    <footer class="footer">
+        <div class="container">
+            <div class="footer-inner">
+                <div class="footer-left">
+                    <div class="footer-logo">
+                        <img src="assets/hikaflow-icon.png" alt="Hikaflow" />
+                    </div>
+                    <span class="footer-copy">&copy; 2026 Hikaflow. All rights reserved.</span>
+                </div>
+                <div class="footer-links">
+                    <a href="#features">Features</a>
+                    <a href="#privacy">Privacy</a>
+                    <a href="#register">Early Access</a>
+                </div>
+            </div>
+        </div>
+    </footer>
+
+    <script>
+        const navbar = document.getElementById('navbar');
+        window.addEventListener('scroll', () => {
+            navbar.classList.toggle('scrolled', window.pageYOffset > 50);
+        });
+
+        const observer = new IntersectionObserver((entries) => {
+            entries.forEach(entry => {
+                if (entry.isIntersecting) {
+                    entry.target.classList.add('visible');
+                    entry.target.querySelectorAll('.feature-card, .framework-item, .step').forEach((card, i) => {
+                        card.style.transitionDelay = `${i * 0.08}s`;
+                        card.classList.add('visible');
+                    });
+                }
+            });
+        }, { threshold: 0.1, rootMargin: '0px 0px -50px 0px' });
+
+        document.querySelectorAll('.animate-on-scroll').forEach(el => observer.observe(el));
+
+        const form = document.getElementById('registerForm');
+        const submitBtn = document.getElementById('submitBtn');
+        const formSuccess = document.getElementById('formSuccess');
+
+        form.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            submitBtn.disabled = true;
+            submitBtn.textContent = 'Submitting...';
+
+            const formData = {
+                firstName: document.getElementById('firstName').value,
+                lastName: document.getElementById('lastName').value,
+                email: document.getElementById('email').value,
+                role: document.getElementById('role').value,
+                teamSize: document.getElementById('teamSize').value,
+                stack: document.getElementById('stack').value,
+                timestamp: new Date().toISOString(),
+                source: 'hikaflow-landing-page'
+            };
+
+            try {
+                const registrations = JSON.parse(localStorage.getItem('hikaflow_registrations') || '[]');
+                registrations.push(formData);
+                localStorage.setItem('hikaflow_registrations', JSON.stringify(registrations));
+                await new Promise(resolve => setTimeout(resolve, 800));
+                form.style.display = 'none';
+                formSuccess.classList.add('active');
+            } catch (err) {
+                submitBtn.disabled = false;
+                submitBtn.textContent = 'Register for Early Access';
+                alert('Something went wrong. Please try again.');
+            }
+        });
+
+        document.querySelectorAll('a[href^="#"]').forEach(anchor => {
+            anchor.addEventListener('click', function (e) {
+                e.preventDefault();
+                const target = document.querySelector(this.getAttribute('href'));
+                if (target) {
+                    window.scrollTo({ top: target.getBoundingClientRect().top + window.pageYOffset - navbar.offsetHeight - 20, behavior: 'smooth' });
+                }
+            });
+        });
+
+        const statObserver = new IntersectionObserver((entries) => {
+            entries.forEach(entry => {
+                if (entry.isIntersecting) {
+                    entry.target.querySelectorAll('.stat-value').forEach(stat => {
+                        const finalText = stat.textContent;
+                        const finalNum = parseInt(finalText);
+                        const suffix = finalText.replace(/\d+/, '');
+                        let current = 0;
+                        const step = Math.ceil(finalNum / 30);
+                        const interval = setInterval(() => {
+                            current += step;
+                            if (current >= finalNum) { current = finalNum; clearInterval(interval); }
+                            stat.textContent = current + suffix;
+                        }, 30);
+                    });
+                    statObserver.unobserve(entry.target);
+                }
+            });
+        }, { threshold: 0.5 });
+
+        const sp = document.querySelector('.social-proof-stats');
+        if (sp) statObserver.observe(sp);
+    </script>
+</body>
+</html>
